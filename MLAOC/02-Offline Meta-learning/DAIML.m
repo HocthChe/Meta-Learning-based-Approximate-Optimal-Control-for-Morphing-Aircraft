@@ -47,54 +47,54 @@ output(:,:,6) = fk(:,r);
 Label(:,:,6)  = [zeros(1,6000);zeros(1,6000);zeros(1,6000);zeros(1,6000);zeros(1,6000);ones(1,6000)];
 
 Labelall = [Label(:,:,1) Label(:,:,2) Label(:,:,3) Label(:,:,4) Label(:,:,5) Label(:,:,6)];
-%% 数据归一化
+%% Data normalization
 Input  = [input(:,:,1) input(:,:,2) input(:,:,3) input(:,:,4) input(:,:,5) input(:,:,6)];
 Output = [output(:,:,1) output(:,:,2) output(:,:,3) output(:,:,4) output(:,:,5) output(:,:,6)];
 
-for i=1:6 %每组进行归一化（归一化标志为所有的数据）
+for i=1:6 % Normalize each group using all data as the normalization reference
 data=double(input(:,:,i));
 X(:,:,i) = 2*(data-repmat(min(Input,[],2),1,size(data,2)))./(repmat(max(Input,[],2)-min(Input,[],2),1,size(data,2)))-1;
 
 data=double(output(:,:,i));
 y(:,:,i) = 2*(data-repmat(min(Output,[],2),1,size(data,2)))./(repmat(max(Output,[],2)-min(Output,[],2),1,size(data,2)))-1;
 end
-%测试归一化
+% Test normalization
 yy    = (y(:,:,1)+1).*(repmat(max(Output,[],2)-min(Output,[],2),1,size(y(:,:,1),2)))./2+repmat(min(Output,[],2),1,size(y(:,:,1),2));
 x_min = min(Input,[],2);
 x_max = max(Input,[],2);
 y_min = min(Output,[],2);
 y_max = max(Output,[],2);
-%% 参数预设（模型phi网络）
+%% Parameter presets (model phi network)
 SE1          = [16,64];
 SE2          = [8,32];
-hnn_phi      = [32,32,5];                                                % 隐节点个数(hideNodeNum)
+hnn_phi      = [32,32,5];                                                % Number of hidden nodes (hideNodeNum)
 tf_SE        = {'poslin','logsig'};
 tf_phi       = {'poslin','poslin', 'purelin','purelin'};
-maxStep      = 28000;                                                       % 最大训练步数
-goal         = 0.00001;                                                     % 目标误差
-ln_phi       = length(hnn_phi)+2;                                   % 网络层数
-%% 模型phi_net预训练
+maxStep      = 28000;                                                       % Maximum training steps
+goal         = 0.00001;                                                     % Target error
+ln_phi       = length(hnn_phi)+2;                                   % Number of network layers
+%% Pretrain model phi_net
 rand('seed',70);
 phi_net = newff(X(:,:,1),y(:,:,1),hnn_phi,tf_phi,'trainscg');
 
 
-% 设置训练参数
-phi_net.trainparam.goal        = goal;      % 训练目标
-phi_net.trainparam.epochs      = maxStep;   % 最大训练次数.
-phi_net.divideParam.trainRatio = 1;         % 全部数据用于训练
-phi_net.divideParam.valRatio   = 0;         % 关掉泛化验证数据
-phi_net.divideParam.testRatio  = 0;         % 关掉测试数据
-% 设置网络结构
+% Set training parameters
+phi_net.trainparam.goal        = goal;      % Training target
+phi_net.trainparam.epochs      = maxStep;   % Maximum number of training epochs.
+phi_net.divideParam.trainRatio = 1;         % Use all data for training
+phi_net.divideParam.valRatio   = 0;         % Disable validation data for generalization
+phi_net.divideParam.testRatio  = 0;         % Disable test data
+% Set network structure
 %phi_net.layerConnect(4,1)      = 1; 
-phi_net.biasConnect(ln_phi-1)        = false;     % 关掉最后一层偏置项
-% 网络训练
-[phi_net,tr,py_tool] = train(phi_net,X(:,:,1),y(:,:,1));           % 训练网络
+phi_net.biasConnect(ln_phi-1)        = false;     % Disable the bias term in the last layer
+% Train the network
+[phi_net,tr,py_tool] = train(phi_net,X(:,:,1),y(:,:,1));           % Train the network
 view(phi_net);
 
-%% 提取预训练后网络的初始化权重
+%% Extract initial weights from the pretrained network
 
-W_phi0        = cell(ln_phi,ln_phi);                                 % 初始化权重
-B_phi0        = cell(1,ln_phi);                                      % 初始化阈值
+W_phi0        = cell(ln_phi,ln_phi);                                 % Initialize weights
+B_phi0        = cell(1,ln_phi);                                      % Initialize thresholds
 
 W_phi0{1,2}   = phi_net.IW{1};                 
 W_phi0{2,3}   = phi_net.LW{2,1};               
@@ -108,30 +108,30 @@ B_phi0{4}     = phi_net.b{3,1};
 B_phi0{5}     = zeros(5,1);                  
 
 
-%% Discriminator h-net预训练
+%% Pretrain discriminator h-net
 rand('seed',70);
-hnn_h                             = 64;                                                        % 隐节点个数(hideNodeNum)
+hnn_h                             = 64;                                                        % Number of hidden nodes (hideNodeNum)
 tf_h                              = {'poslin','purelin'};
 
 In                                = [X(:,:,1) X(:,:,2) X(:,:,3) X(:,:,4) X(:,:,5) X(:,:,6)];
-[py0,A0]                          = predictBP(W_phi0,B_phi0,tf_phi,In);                             % 网络预测
+[py0,A0]                          = predictBP(W_phi0,B_phi0,tf_phi,In);                             % Network prediction
                                                    
 
 h_net = newff(A0{ln_phi-1},Labelall,hnn_h,tf_h,'trainlm');
 
 
-% 设置训练参数
-h_net.trainparam.goal        = goal;      % 训练目标
-h_net.trainparam.epochs      = 50;     % 最大训练次数.
-h_net.divideParam.trainRatio = 1;         % 全部数据用于训练
-h_net.divideParam.valRatio   = 0;         % 关掉泛化验证数据
-h_net.divideParam.testRatio  = 0;         % 关掉测试数据
-% 网络训练
-[h_net,tr_h,pyh_tool] = train(h_net,A0{ln_phi-1},Labelall);           % 训练网络
+% Set training parameters
+h_net.trainparam.goal        = goal;      % Training target
+h_net.trainparam.epochs      = 50;     % Maximum number of training epochs.
+h_net.divideParam.trainRatio = 1;         % Use all data for training
+h_net.divideParam.valRatio   = 0;         % Disable validation data for generalization
+h_net.divideParam.testRatio  = 0;         % Disable test data
+% Train the network
+[h_net,tr_h,pyh_tool] = train(h_net,A0{ln_phi-1},Labelall);           % Train the network
 
 view(h_net);
 
-% 提取h网络的初始化权重
+% Extract initial weights from the h-net
 xx_min  = min(A0{ln_phi-1},[],2);
 xx_max  = max(A0{ln_phi-1},[],2);
 yy_min  = min(Labelall,[],2);
@@ -147,14 +147,14 @@ B_h0{2}     = -h_net.IW{1}* (2*xx_min ./(xx_max - xx_min) + 1) + h_net.b{1,1};
 B_h0{3}     = (yy_max -yy_min) .*h_net.b{2,1} /2 + (yy_max -yy_min)/2 + yy_min;                
 
 
-%检测归一化
+% Check normalization
 ppy        = predictBP(W_h0,B_h0,tf_h,A0{ln_phi-1});
 simout     = sim(h_net,A0{ln_phi-1});   
 
 
 %% meta learning
-gamma     = 10;                                                           % a归一化参数
-SN        = 20;                                                           % 权重归一化值
+gamma     = 10;                                                           % Normalization parameter for a
+SN        = 20;                                                           % Weight normalization value
 mu_max    = 10000000000; 
 min_grad  = 1e-5;
                                             
@@ -171,12 +171,12 @@ r2=num;
     %r2=1;
 %end
 
-Xa  = X(:,1:1000,r2);                                                       % 随机选取用于自适应的数据D_k^a
+Xa  = X(:,1:1000,r2);                                                       % Randomly select data for adaptation, D_k^a
 ya  = y(:,1:1000,r2);
 
 
-[py0,A]   = predictBP(Wn_phi,Bn_phi,tf_phi,Xa);                             % 网络预测
-A4        = A{ln_phi-1}';                                                          % 内层DNN的输出\phi(x)  
+[py0,A]   = predictBP(Wn_phi,Bn_phi,tf_phi,Xa);                             % Network prediction
+A4        = A{ln_phi-1}';                                                          % Output of the inner DNN, \phi(x)  
 Phi       = blkdiag(A4(1,:),A4(1,:),A4(1,:),A4(1,:),A4(1,:));          
 for i     = 2:size(ya,2)
     Phi   = [Phi;blkdiag(A4(i,:),A4(i,:),A4(i,:),A4(i,:),A4(i,:))];
@@ -192,14 +192,14 @@ if (norm(a)>gamma)
     a = gamma*a/norm(a);
 end
 
- Wn_phi{ln_phi-1,ln_phi} = [a(1:5)';a(6:10)';a(11:15)';a(16:20)';a(21:25)'];                 % 将最小二乘解置于最后一层固定
+ Wn_phi{ln_phi-1,ln_phi} = [a(1:5)';a(6:10)';a(11:15)';a(16:20)';a(21:25)'];                 % Fix the least-squares solution in the last layer
 %-----Batch training \phi_net-----
 
- Xb  = X(:,1001:4000,r2);                                                   % 随机选取用于训练的数据D_k^W
+ Xb  = X(:,1001:4000,r2);                                                   % Randomly select data for training, D_k^W
  yb  = y(:,1001:4000,r2);
  lb  = Label(:,1001:4000,r2);
- [Wn_phi,Bn_phi,loss,gradLen] = traingdxBP_phi_mse(Xb,yb,lb,hnn_phi,hnn_h,tf_phi,tf_h,Wn_phi,W_h,Bn_phi,B_h);       % 网络训练
-%[Es, Wn_phi,Bn_phi] = traingdxBP_phi_mse(Xb,yb,hnn_phi,tf_phi,tf_h,Wn_phi,W_h,Bn_phi,B_h);       % 网络训练
+ [Wn_phi,Bn_phi,loss,gradLen] = traingdxBP_phi_mse(Xb,yb,lb,hnn_phi,hnn_h,tf_phi,tf_h,Wn_phi,W_h,Bn_phi,B_h);       % Train the network
+%[Es, Wn_phi,Bn_phi] = traingdxBP_phi_mse(Xb,yb,hnn_phi,tf_phi,tf_h,Wn_phi,W_h,Bn_phi,B_h);       % Train the network
 %-----Discriminator training----- 
 % rand('seed',70)
  mu=rand();
@@ -229,9 +229,9 @@ if (norm(Wn_phi{4,5})>SN)
 end
 
 
-w12   = Wn_phi{1,2};                                                      % 提取网络的权重
-w23   = Wn_phi{2,3};                                                      % 提取网络的权重
-w34   = Wn_phi{3,4};                                                      % 提取网络的权重
+w12   = Wn_phi{1,2};                                                      % Extract network weights
+w23   = Wn_phi{2,3};                                                      % Extract network weights
+w34   = Wn_phi{3,4};                                                      % Extract network weights
 w45   = Wn_phi{4,5};
 
 
@@ -248,11 +248,11 @@ b5    = Bn_phi{5};
     end  
  end
 
-%% 绘制拟合曲线图对比
+%% Plot fitted curve comparison
 for l=1:6
 Xc  = X(:,5900:5999,l);
 yc  = y(:,5900:5999,l);
-[py0,A]   = predictBP(Wn_phi,Bn_phi,tf_phi,Xc);                               % 网络预测
+[py0,A]   = predictBP(Wn_phi,Bn_phi,tf_phi,Xc);                               % Network prediction
 A4=A{ln_phi-1}';
 Phi = blkdiag(A4(1,:),A4(1,:),A4(1,:),A4(1,:),A4(1,:));
 for i = 2:size(yc,2)
@@ -266,17 +266,17 @@ a       =(Phi'*Phi)\Phi'*YY;
 Wn_phi{4,5} = [a(1:5)';a(6:10)';a(11:15)';a(16:20)';a(21:25)'];
 Bn_phi{5}   = zeros(5,1);
 pyc     = predictBP(Wn_phi,Bn_phi,tf_phi,Xc); 
- %反归一化
+ % Inverse normalization
  yc = (yc+1).*(repmat(y_max-y_min,1,size(yc,2)))./2+repmat(y_min,1,size(yc,2));
  pyc = (pyc+1).*(repmat(y_max-y_min,1,size(pyc,2)))./2+repmat(y_min,1,size(pyc,2));
 figure
-[out_size,sample_num] = size(yc);  % 输出的个数,样本个数
+[out_size,sample_num] = size(yc);  % Number of outputs and samples
 for i = 1 : out_size
-    % 绘制训练数据第i个输出的拟合效果
+    % Plot the fitting result for the i-th training-data output
     subplot(out_size,1,i);
     
     ylabel(['f',num2str(i),]);
-%     title(['训练数据-第',num2str(i),'个输出的拟合效果'])
+%     title(['Training data - output ',num2str(i),' fitting result'])
     hold on 
     plot(1:size(yc,2),yc(i,:),'b')
     plot(1:size(pyc,2),pyc(i,:),'r')
